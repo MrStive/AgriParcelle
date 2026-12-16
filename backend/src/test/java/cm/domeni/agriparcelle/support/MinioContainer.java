@@ -12,7 +12,7 @@ public final class MinioContainer {
   public static final String BUCKET = "agriparcelle-test";
 
   public static final GenericContainer<?> INSTANCE =
-      new GenericContainer<>(DockerImageName.parse("minio/minio:latest"))
+      new GenericContainer<>(DockerImageName.parse("chainguard/minio:latest"))
           .withEnv("MINIO_ROOT_USER", ACCESS_KEY)
           .withEnv("MINIO_ROOT_PASSWORD", SECRET_KEY)
           .withCommand("server", "/data")

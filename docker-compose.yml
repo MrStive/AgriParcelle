@@ -45,7 +45,7 @@ services:
     restart: unless-stopped
 
   minio:
-    image: minio/minio:latest
+    image: chainguard/minio:latest
     container_name: agriparcelle-minio
     command: server /data --console-address ":9001"
     environment:
