@@ -1,6 +1,6 @@
 ---
 server:
-  port: "${SERVER_PORT:8080}"
+  port: "${PORT:${SERVER_PORT:8080}}"
   shutdown: "graceful"
 spring:
   application:
@@ -11,7 +11,7 @@ spring:
     password: "${DB_PASSWORD:change-me}"
     hikari:
       maximum-pool-size: "${DB_POOL_SIZE:10}"
-      minimum-idle: 2
+      minimum-idle: "${DB_POOL_MIN_IDLE:2}"
   jpa:
     open-in-view: false
     show-sql: "${JPA_SHOW_SQL:false}"
@@ -44,6 +44,7 @@ agriparcelle:
       audience: "${JWT_AUDIENCE:agriparcelle-api}"
       public-key-location: "${JWT_PUBLIC_KEY_LOCATION:classpath:security/jwt-public.pem}"
       private-key-location: "${JWT_PRIVATE_KEY_LOCATION:classpath:security/jwt-signing-private.pem}"
+      secret: "${JWT_SECRET:}"
       expose-docs: "${EXPOSE_DOCS:true}"
       access-token-ttl: "${JWT_ACCESS_TTL:15m}"
       refresh-token-ttl: "${JWT_REFRESH_TTL:7d}"

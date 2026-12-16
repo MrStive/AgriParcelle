@@ -41,7 +41,7 @@ class IdempotencyFilterTest {
   void setUp() {
     objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
     lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    filter = new IdempotencyFilter(redisTemplate, objectMapper);
+    filter = new IdempotencyFilter(new RedisIdempotencyStore(redisTemplate), objectMapper);
   }
 
   @Test

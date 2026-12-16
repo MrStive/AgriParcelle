@@ -5,6 +5,9 @@ import cm.domeni.agriparcelle.domain.user.User;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.JWSSigner;
+import com.nimbusds.jose.KeyLengthException;
+import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
@@ -15,7 +18,6 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
-import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.Resource;
 import org.springframework.security.converter.RsaKeyConverters;
 import org.springframework.stereotype.Component;
@@ -25,11 +27,23 @@ public class JwtTokenIssuer {
   private static final String KEY_ID = "agriparcelle";
 
   private final JwtSecurityProperties properties;
-  private final RSAPrivateKey privateKey;
+  private final JWSAlgorithm signingAlgorithm;
+  private final JWSSigner signer;
 
   public JwtTokenIssuer(JwtSecurityProperties properties) {
     this.properties = properties;
-    this.privateKey = loadPrivateKey(properties.privateKeyLocation());
+    Resource privateKeyLocation = properties.privateKeyLocation();
+    if (privateKeyLocation != null && JwtSecurityProperties.hasResource(privateKeyLocation)) {
+      this.signingAlgorithm = JWSAlgorithm.RS256;
+      this.signer = new RSASSASigner(loadPrivateKey(privateKeyLocation));
+    } else if (properties.hasSecret()) {
+      this.signingAlgorithm = JWSAlgorithm.HS256;
+      this.signer = createMacSigner(properties);
+    } else {
+      throw new IllegalStateException(
+          "either agriparcelle.security.jwt.private-key-location or"
+              + " agriparcelle.security.jwt.secret is required to issue access tokens");
+    }
   }
 
   public String issueAccessToken(User user) {
@@ -51,9 +65,9 @@ public class JwtTokenIssuer {
 
     SignedJWT signedJwt =
         new SignedJWT(
-            new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY_ID).build(), claims.build());
+            new JWSHeader.Builder(signingAlgorithm).keyID(KEY_ID).build(), claims.build());
     try {
-      signedJwt.sign(new RSASSASigner(privateKey));
+      signedJwt.sign(signer);
     } catch (JOSEException exception) {
       throw new IllegalStateException("unable to sign the access token", exception);
     }
@@ -64,11 +78,15 @@ public class JwtTokenIssuer {
     return properties.accessTokenTtl().toSeconds();
   }
 
-  private static RSAPrivateKey loadPrivateKey(@Nullable Resource location) {
-    if (location == null) {
-      throw new IllegalStateException(
-          "agriparcelle.security.jwt.private-key-location is required to issue access tokens");
+  private static JWSSigner createMacSigner(JwtSecurityProperties properties) {
+    try {
+      return new MACSigner(properties.deriveHmacSecretKey());
+    } catch (KeyLengthException exception) {
+      throw new IllegalStateException("unable to initialize HMAC JWT signer", exception);
     }
+  }
+
+  private static RSAPrivateKey loadPrivateKey(Resource location) {
     try (InputStream inputStream = location.getInputStream()) {
       RSAPrivateKey key = RsaKeyConverters.pkcs8().convert(inputStream);
       if (key == null) {

@@ -2,11 +2,25 @@
 agriparcelle:
   security:
     jwt:
-      expose-docs: false
-      private-key-location: "${JWT_PRIVATE_KEY_LOCATION}"
-      public-key-location: "${JWT_PUBLIC_KEY_LOCATION}"
+      expose-docs: "${EXPOSE_DOCS:false}"
+      private-key-location: "${JWT_PRIVATE_KEY_LOCATION:}"
+      public-key-location: "${JWT_PUBLIC_KEY_LOCATION:}"
+      secret: "${JWT_SECRET:}"
   storage:
-    secret-key: "${S3_SECRET_KEY}"
+    enabled: "${STORAGE_ENABLED:false}"
+    endpoint: "${S3_ENDPOINT:}"
+    secret-key: "${S3_SECRET_KEY:}"
+management:
+  health:
+    redis:
+      enabled: "${REDIS_HEALTH_ENABLED:false}"
+server:
+  port: "${PORT:${SERVER_PORT:8080}}"
 spring:
+  data:
+    redis:
+      host: "${REDIS_HOST:}"
   datasource:
-    password: "${DB_PASSWORD}"
+    password: "${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD}}"
+    url: "${SPRING_DATASOURCE_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:agriparcelle_db}}"
+    username: "${SPRING_DATASOURCE_USERNAME:${DB_USER:agriparcelle}}"

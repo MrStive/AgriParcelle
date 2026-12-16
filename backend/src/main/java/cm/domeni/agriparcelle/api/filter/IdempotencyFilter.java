@@ -25,7 +25,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.core.annotation.Order;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -36,8 +35,9 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 
 /**
  * Enforces idempotent mutations for offline synchronisation. A client supplies a UUID v4 in the
- * {@code X-Idempotency-Key} header; the first successful response is cached in Redis and replayed
- * for every retry using the same key, scoped to the authenticated principal and request target.
+ * {@code X-Idempotency-Key} header; the first successful response is cached in the configured
+ * {@link IdempotencyStore} (Redis or in-memory fallback) and replayed for every retry using the
+ * same key, scoped to the authenticated principal and request target.
  */
 @Component
 @Order(0)
@@ -57,7 +57,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
       Pattern.compile(
           "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$");
 
-  private final StringRedisTemplate redisTemplate;
+  private final IdempotencyStore idempotencyStore;
   private final ObjectMapper objectMapper;
 
   @Override
@@ -92,8 +92,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     }
 
     String lockKey = cacheKey + ":lock";
-    Boolean acquired = redisTemplate.opsForValue().setIfAbsent(lockKey, "1", LOCK_TTL);
-    if (!Boolean.TRUE.equals(acquired)) {
+    if (!idempotencyStore.tryAcquireLock(lockKey, LOCK_TTL)) {
       if (replayCachedResponse(response, cacheKey)) {
         return;
       }
@@ -116,7 +115,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
       }
       wrappedResponse.copyBodyToResponse();
     } finally {
-      redisTemplate.delete(lockKey);
+      idempotencyStore.releaseLock(lockKey);
     }
   }
 
@@ -157,7 +156,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
   private boolean replayCachedResponse(HttpServletResponse response, String cacheKey)
       throws IOException {
-    String cached = redisTemplate.opsForValue().get(cacheKey);
+    String cached = idempotencyStore.get(cacheKey);
     if (cached == null || cached.isBlank()) {
       return false;
     }
@@ -183,7 +182,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
       String payload =
           objectMapper.writeValueAsString(
               new CachedResponse(status, contentType, new String(body, StandardCharsets.UTF_8)));
-      redisTemplate.opsForValue().set(cacheKey, payload, CACHE_TTL);
+      idempotencyStore.put(cacheKey, payload, CACHE_TTL);
     } catch (JsonProcessingException exception) {
       LOGGER.warn("Unable to cache idempotent response for {}", cacheKey, exception);
     }

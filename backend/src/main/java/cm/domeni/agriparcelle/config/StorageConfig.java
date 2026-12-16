@@ -3,8 +3,8 @@ package cm.domeni.agriparcelle.config;
 import cm.domeni.agriparcelle.domain.storage.ObjectStorage;
 import cm.domeni.agriparcelle.infrastructure.storage.S3ObjectStorage;
 import java.net.URI;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,11 +16,10 @@ import software.amazon.awssdk.services.s3.S3Client;
 
 @Configuration
 @EnableConfigurationProperties(StorageProperties.class)
-@ConditionalOnProperty(
-    prefix = "agriparcelle.storage",
-    name = "enabled",
-    havingValue = "true",
-    matchIfMissing = true)
+@ConditionalOnExpression(
+    "${agriparcelle.storage.enabled:true}"
+        + " && !'${agriparcelle.storage.endpoint:}'.isBlank()"
+        + " && !'${agriparcelle.storage.secret-key:}'.isBlank()")
 public class StorageConfig {
 
   @Bean
