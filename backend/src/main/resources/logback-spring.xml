@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+	<springProperty scope="context" name="APP_NAME"
+		source="spring.application.name" defaultValue="agriparcelle-backend" />
+
+	<springProfile name="test">
+		<appender name="CONSOLE"
+			class="ch.qos.logback.core.ConsoleAppender">
+			<encoder>
+				<pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5level [${APP_NAME}]
+					[%thread] req=%X{request_id:-none} user=%X{user_id:-anonymous}
+					%logger{36} : %msg%n</pattern>
+			</encoder>
+		</appender>
+		<root level="INFO">
+			<appender-ref ref="CONSOLE" />
+		</root>
+	</springProfile>
+
+	<springProfile name="!test">
+		<appender name="JSON_CONSOLE"
+			class="ch.qos.logback.core.ConsoleAppender">
+			<encoder class="net.logstash.logback.encoder.LogstashEncoder">
+				<customFields>{"service":"agriparcelle-backend"}</customFields>
+				<includeMdcKeyName>request_id</includeMdcKeyName>
+				<includeMdcKeyName>user_id</includeMdcKeyName>
+				<includeMdcKeyName>traceId</includeMdcKeyName>
+				<fieldNames>
+					<timestamp>timestamp</timestamp>
+					<version>[ignore]</version>
+					<levelValue>[ignore]</levelValue>
+				</fieldNames>
+			</encoder>
+		</appender>
+		<root level="INFO">
+			<appender-ref ref="JSON_CONSOLE" />
+		</root>
+	</springProfile>
+</configuration>

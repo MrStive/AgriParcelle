@@ -1,0 +1,56 @@
+# ---- Environment -----------------------------------------------------------
+.env
+.env.*
+!.env.example
+infra/secrets/
+
+# ---- Java / Gradle ---------------------------------------------------------
+.gradle/
+build/
+bin/
+*.class
+*.jar
+!backend/gradle/wrapper/gradle-wrapper.jar
+hs_err_pid*
+replay_pid*
+
+# ---- IDE / OS --------------------------------------------------------------
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.DS_Store
+*.swp
+
+# ---- Node / Vite -----------------------------------------------------------
+node_modules/
+dist/
+coverage/
+*.local
+.vite/
+web/.env
+web/.env.local
+
+# ---- Flutter / Dart --------------------------------------------------------
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+*.lock.bak
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/ios/Pods/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/key.properties
+mobile/ios/Flutter/Generated.xcconfig
+mobile/ios/Flutter/flutter_export_environment.sh
+mobile/linux/flutter/ephemeral/
+mobile/macos/Flutter/ephemeral/
+mobile/windows/flutter/ephemeral/
+
+# ---- Test / tooling --------------------------------------------------------
+*.log
+*.hprof

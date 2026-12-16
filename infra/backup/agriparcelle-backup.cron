@@ -1,0 +1,5 @@
+# Sauvegarde quotidienne chiffrée AgriParcelle (02:00 UTC chaque nuit -> RPO <= 24 h)
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+0 2 * * * root set -a && . /opt/agriparcelle/.env && set +a && /opt/agriparcelle/infra/backup/backup.sh >> /var/log/agriparcelle-backup.log 2>&1

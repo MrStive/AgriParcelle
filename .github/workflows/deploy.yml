@@ -1,0 +1,263 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  BACKEND_IMAGE: ghcr.io/mrstive/agriparcelle-backend
+  WEB_IMAGE: ghcr.io/mrstive/agriparcelle-web
+
+jobs:
+  verify-backend:
+    name: Vérification Backend (Java 25)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Check (Spotless, NullAway, tests Testcontainers, JaCoCo >= 80 %)
+        run: ./gradlew check --no-daemon
+
+  verify-web:
+    name: Vérification Web (React + Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+
+  publish-images:
+    name: Build & Push Docker (GHCR)
+    needs: [verify-backend, verify-web]
+    runs-on: ubuntu-latest
+    outputs:
+      backend_tags: ${{ steps.meta-backend.outputs.tags }}
+      web_tags: ${{ steps.meta-web.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Connexion à GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Métadonnées image Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.BACKEND_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+            type=sha,prefix=
+            type=ref,event=tag
+
+      - name: Build & Push Backend -> ghcr.io/mrstive/agriparcelle-backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Métadonnées image Web
+        id: meta-web
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.WEB_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+            type=sha,prefix=
+            type=ref,event=tag
+
+      - name: Build & Push Web -> ghcr.io/mrstive/agriparcelle-web
+        uses: docker/build-push-action@v6
+        with:
+          context: ./web
+          file: ./web/Dockerfile
+          push: true
+          build-args: |
+            VITE_API_BASE_URL=${{ vars.PROD_API_BASE_URL || '' }}
+          tags: ${{ steps.meta-web.outputs.tags }}
+          labels: ${{ steps.meta-web.outputs.labels }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  deploy-production:
+    name: Déploiement Serveur Production (SSH)
+    needs: [publish-images]
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérification des secrets de déploiement VPS
+        id: check-secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -n "${VPS_HOST}" ] && [ -n "${VPS_USER}" ] && [ -n "${VPS_SSH_KEY}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Déploiement SSH ignoré : configurez VPS_HOST, VPS_USER, VPS_SSH_KEY, DB_PASSWORD et JWT_SECRET sur MrStive/AgriParcelle."
+          fi
+
+      - name: Copie de docker-compose.prod.yml et infra/ sur le VPS
+        if: steps.check-secrets.outputs.ready == 'true'
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "docker-compose.prod.yml,infra"
+          target: "~/agriparcelle"
+
+      - name: Pull GHCR & redémarrage stack production
+        if: steps.check-secrets.outputs.ready == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          DOMAIN: ${{ vars.PROD_DOMAIN || 'agriparcelle.example.cm' }}
+          GRAFANA_DOMAIN: ${{ vars.GRAFANA_DOMAIN || 'grafana.agriparcelle.example.cm' }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL || 'ops@agriparcelle.example.cm' }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: GHCR_USER,GHCR_TOKEN,DB_PASSWORD,JWT_SECRET,DOMAIN,GRAFANA_DOMAIN,ACME_EMAIL
+          script: |
+            set -euo pipefail
+            mkdir -p ~/agriparcelle/infra/secrets/jwt
+            cd ~/agriparcelle
+
+            if [ ! -f infra/secrets/jwt/jwt-private.pem ]; then
+              openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out infra/secrets/jwt/jwt-private.pem
+              openssl rsa -pubout -in infra/secrets/jwt/jwt-private.pem -out infra/secrets/jwt/jwt-public.pem
+              chmod 600 infra/secrets/jwt/jwt-private.pem
+            fi
+
+            if [ ! -f .env ]; then
+              cat > .env <<EOF
+            DOMAIN=${DOMAIN}
+            GRAFANA_DOMAIN=${GRAFANA_DOMAIN}
+            ACME_EMAIL=${ACME_EMAIL}
+            DB_NAME=agriparcelle_db
+            DB_USER=agriparcelle
+            DB_PASSWORD=${DB_PASSWORD:-${JWT_SECRET}}
+            REDIS_PASSWORD=${DB_PASSWORD:-${JWT_SECRET}}
+            S3_ACCESS_KEY=agriparcelle
+            S3_SECRET_KEY=${DB_PASSWORD:-${JWT_SECRET}}
+            JWT_ISSUER=https://${DOMAIN}/realms/agriparcelle
+            JWT_AUDIENCE=agriparcelle-api
+            GRAFANA_ADMIN_PASSWORD=${DB_PASSWORD:-${JWT_SECRET}}
+            BACKUP_ENCRYPTION_KEY=${JWT_SECRET:-${DB_PASSWORD}}
+            EOF
+              chmod 600 .env
+            fi
+
+            echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+            docker compose -f docker-compose.prod.yml --env-file .env pull
+            docker compose -f docker-compose.prod.yml --env-file .env up -d --remove-orphans
+
+            for i in $(seq 1 20); do
+              if docker exec agriparcelle-backend wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+                echo "Backend healthy."
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "Le backend n'a pas répondu UP dans le délai imparti." >&2
+            exit 1
+
+  release-mobile-apk:
+    name: Build & Release APK Flutter (tags v*)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Génération plateforme Android & dépendances
+        run: |
+          flutter create . --platforms=android --org cm.domeni --project-name agriparcelle_mobile
+          flutter pub get
+
+      - name: Tests unitaires Flutter
+        run: flutter test
+
+      - name: Compilation APK release
+        run: |
+          flutter build apk --release \
+            --dart-define=API_BASE_URL=${{ vars.PROD_API_BASE_URL || 'https://agriparcelle.example.cm' }}
+          cp build/app/outputs/flutter-apk/app-release.apk "../agriparcelle-${{ github.ref_name }}.apk"
+          cd ..
+          sha256sum "agriparcelle-${{ github.ref_name }}.apk" > "agriparcelle-${{ github.ref_name }}.apk.sha256"
+
+      - name: Publication dans GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            agriparcelle-${{ github.ref_name }}.apk
+            agriparcelle-${{ github.ref_name }}.apk.sha256

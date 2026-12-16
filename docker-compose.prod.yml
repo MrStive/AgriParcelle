@@ -1,0 +1,248 @@
+name: agriparcelle-prod
+
+services:
+  traefik:
+    image: traefik:v3.2
+    container_name: agriparcelle-traefik
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.file.filename=/etc/traefik/dynamic.yml"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entryPoint.scheme=https"
+      - "--entrypoints.web.http.redirections.entryPoint.permanent=true"
+      - "--entrypoints.websecure.address=:443"
+      - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      - "--log.level=INFO"
+      - "--accesslog=true"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - traefik-acme:/letsencrypt
+    networks:
+      - edge
+    restart: unless-stopped
+
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: agriparcelle-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-agriparcelle_db}
+      POSTGRES_USER: ${DB_USER:-agriparcelle}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD est obligatoire en production}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - internal
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: agriparcelle-redis
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD est obligatoire en production}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - internal
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: agriparcelle-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?S3_ACCESS_KEY est obligatoire en production}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?S3_SECRET_KEY est obligatoire en production}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - internal
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ${BACKEND_IMAGE:-ghcr.io/mrstive/agriparcelle-backend:latest}
+    container_name: agriparcelle-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: 8080
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-agriparcelle_db}
+      DB_USER: ${DB_USER:-agriparcelle}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD est obligatoire en production}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD est obligatoire en production}
+      STORAGE_ENABLED: "true"
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY est obligatoire en production}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY est obligatoire en production}
+      S3_BUCKET: ${S3_BUCKET:-agriparcelle}
+      JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER est obligatoire en production}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-agriparcelle-api}
+      JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt/jwt-public.pem
+      JWT_PRIVATE_KEY_LOCATION: file:/run/secrets/jwt/jwt-private.pem
+      EXPOSE_DOCS: "false"
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ${JWT_KEYS_DIR:-./infra/secrets/jwt}:/run/secrets/jwt:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=agriparcelle-prod_edge"
+      - "traefik.http.routers.agriparcelle-api.rule=Host(`${DOMAIN}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.agriparcelle-api.entrypoints=websecure"
+      - "traefik.http.routers.agriparcelle-api.tls=true"
+      - "traefik.http.routers.agriparcelle-api.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.agriparcelle-api.middlewares=sec-headers@file"
+      - "traefik.http.services.agriparcelle-api.loadbalancer.server.port=8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - edge
+      - internal
+      - monitoring
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    image: ${WEB_IMAGE:-ghcr.io/mrstive/agriparcelle-web:latest}
+    container_name: agriparcelle-web
+    depends_on:
+      backend:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=agriparcelle-prod_edge"
+      - "traefik.http.routers.agriparcelle-web.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.agriparcelle-web.entrypoints=websecure"
+      - "traefik.http.routers.agriparcelle-web.tls=true"
+      - "traefik.http.routers.agriparcelle-web.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.agriparcelle-web.middlewares=sec-headers@file"
+      - "traefik.http.services.agriparcelle-web.loadbalancer.server.port=8080"
+    networks:
+      - edge
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: agriparcelle-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ./infra/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.0
+    container_name: agriparcelle-node-exporter
+    pid: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: agriparcelle-grafana
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD est obligatoire}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN}
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=agriparcelle-prod_edge"
+      - "traefik.http.routers.agriparcelle-grafana.rule=Host(`${GRAFANA_DOMAIN}`)"
+      - "traefik.http.routers.agriparcelle-grafana.entrypoints=websecure"
+      - "traefik.http.routers.agriparcelle-grafana.tls=true"
+      - "traefik.http.routers.agriparcelle-grafana.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.agriparcelle-grafana.middlewares=sec-headers@file"
+      - "traefik.http.services.agriparcelle-grafana.loadbalancer.server.port=3000"
+    networks:
+      - edge
+      - monitoring
+    restart: unless-stopped
+
+networks:
+  edge:
+    driver: bridge
+  internal:
+    driver: bridge
+    internal: true
+  monitoring:
+    driver: bridge
+    internal: true
+
+volumes:
+  traefik-acme:
+  postgres-data:
+  redis-data:
+  minio-data:
+  prometheus-data:
+  grafana-data:

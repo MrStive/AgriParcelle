@@ -1,0 +1,2193 @@
+---
+openapi: "3.0.3"
+info:
+  title: "AgriParcelle"
+  description: "REST API for agricultural parcel management"
+  version: "v0.1.0"
+servers:
+- url: "/"
+tags:
+- name: "Health"
+  description: "Service availability endpoints"
+- name: "Auth"
+  description: "Authentication and token lifecycle"
+- name: "Farm"
+  description: "Farm (exploitation) operations"
+- name: "Parcel"
+  description: "Agricultural parcel operations"
+- name: "Crop"
+  description: "Crop reference catalogue"
+- name: "CropCycle"
+  description: "Crop cycles on parcels"
+- name: "CulturalStage"
+  description: "Cultural stages, interventions, inputs and photos"
+- name: "Alert"
+  description: "Due and overdue cultural stages"
+- name: "Harvest"
+  description: "Harvest recording and yield calculation"
+- name: "Export"
+  description: "Farm analytics and multi-format exports"
+paths:
+  /api/v1/health:
+    get:
+      tags:
+      - "Health"
+      summary: "Service health"
+      description: "Returns the current availability of the AgriParcelle backend."
+      operationId: "healthCheck"
+      security: []
+      responses:
+        "200":
+          description: "Service is up"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatusDTO"
+  /api/v1/auth/login:
+    post:
+      tags:
+      - "Auth"
+      summary: "Authenticate a user"
+      description: "Exchanges an email and a password for a 15 minute access token\
+        \ and a 7 day rotating refresh token."
+      operationId: "login"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequestDTO"
+      responses:
+        "200":
+          description: "Authentication succeeded"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensDTO"
+        "401":
+          description: "AGRIPARCELLE-401-001"
+  /api/v1/auth/refresh:
+    post:
+      tags:
+      - "Auth"
+      summary: "Rotate a refresh token"
+      description: "Revokes the presented refresh token and issues a new access/refresh\
+        \ token pair."
+      operationId: "refreshToken"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequestDTO"
+      responses:
+        "200":
+          description: "Refresh succeeded"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensDTO"
+        "401":
+          description: "AGRIPARCELLE-401-002"
+  /api/v1/auth/register:
+    post:
+      tags:
+      - "Auth"
+      summary: "Register a new operator account and default farm"
+      description: "Creates an EXPLOITANT account, creates an initial farm owned by\
+        \ the user, and returns access/refresh JWT tokens."
+      operationId: "register"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequestDTO"
+      responses:
+        "201":
+          description: "Registration succeeded"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokensDTO"
+        "400":
+          description: "AGRIPARCELLE-400-VALIDATION"
+        "409":
+          description: "AGRIPARCELLE-409-002"
+  /api/v1/farms:
+    get:
+      tags:
+      - "Farm"
+      summary: "Fetch all visible farms"
+      description: "Returns the farms of the current tenant. Administrators see every\
+        \ farm."
+      operationId: "fetchAllFarms"
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/FarmDTO"
+    post:
+      tags:
+      - "Farm"
+      summary: "Create a farm"
+      description: "Creates a farm owned by the authenticated operator. Requires the\
+        \ EXPLOITANT or ADMIN role."
+      operationId: "createFarm"
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFarmDTO"
+      responses:
+        "201":
+          description: "Farm created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreationResponseDTO"
+        "403":
+          description: "AGRIPARCELLE-403-001"
+  /api/v1/farms/{farmId}:
+    get:
+      tags:
+      - "Farm"
+      summary: "Fetch a farm by id"
+      operationId: "fetchFarmById"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FarmDTO"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+    put:
+      tags:
+      - "Farm"
+      summary: "Update a farm"
+      description: "Updates the farm. Only its owner or an administrator may modify\
+        \ it."
+      operationId: "updateFarm"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateFarmDTO"
+      responses:
+        "200":
+          description: "Farm updated"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FarmDTO"
+        "403":
+          description: "AGRIPARCELLE-403-001"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+    delete:
+      tags:
+      - "Farm"
+      summary: "Soft delete a farm"
+      description: "Marks the farm as deleted. Only its owner or an administrator\
+        \ may delete it."
+      operationId: "deleteFarm"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "204":
+          description: "Farm deleted"
+        "403":
+          description: "AGRIPARCELLE-403-001"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+  /api/v1/farms/{farmId}/parcels:
+    get:
+      tags:
+      - "Parcel"
+      summary: "Fetch parcels of a farm as a GeoJSON FeatureCollection"
+      description: "Returns the active parcels of the farm as RFC 7946 GeoJSON features\
+        \ (SRID 4326). Access is restricted to the farm's tenant."
+      operationId: "fetchParcelsByFarm"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "GeoJSON FeatureCollection of parcels"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoJsonFeatureCollectionDTO"
+        "403":
+          description: "AGRIPARCELLE-403-001"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+    post:
+      tags:
+      - "Parcel"
+      summary: "Create a parcel in a farm with a GeoJSON polygon"
+      description: "Validates the RFC 7946 polygon, rejects overlaps with existing\
+        \ parcels of the same farm, computes area and perimeter with PostGIS and returns\
+        \ the new parcel identifier. Supports X-Idempotency-Key."
+      operationId: "createParcelInFarm"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateParcelDTO"
+      responses:
+        "201":
+          description: "Parcel created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreationResponseDTO"
+        "400":
+          description: "AGRIPARCELLE-400-002 or AGRIPARCELLE-400-VALIDATION"
+        "403":
+          description: "AGRIPARCELLE-403-001 or AGRIPARCELLE-403-002"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+        "409":
+          description: "AGRIPARCELLE-409-001: parcel overlaps an existing parcel"
+        "422":
+          description: "AGRIPARCELLE-422-001: invalid GeoJSON polygon geometry"
+  /api/v1/parcels:
+    get:
+      tags:
+      - "Parcel"
+      summary: "Fetch all parcels"
+      description: "Fetch every active agricultural parcel of the current tenant."
+      operationId: "fetchAllParcels"
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/ParcelDTO"
+    post:
+      tags:
+      - "Parcel"
+      summary: "Create a parcel"
+      description: "Create a new agricultural parcel with a GeoJSON boundary in the\
+        \ current tenant."
+      operationId: "createParcel"
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateParcelDTO"
+      responses:
+        "201":
+          description: "Parcel created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreationResponseDTO"
+  /api/v1/parcels/{parcelId}:
+    get:
+      tags:
+      - "Parcel"
+      summary: "Fetch a parcel by id"
+      description: "Fetch an agricultural parcel by its identifier within the current\
+        \ tenant."
+      operationId: "fetchParcelById"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "parcelId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+        description: "Identifier of the parcel to fetch."
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParcelDTO"
+        "404":
+          description: "AGRIPARCELLE-404-001"
+    patch:
+      tags:
+      - "Parcel"
+      summary: "Partially update a parcel"
+      description: "Updates parcel metadata and optionally its boundary. A new boundary\
+        \ is validated, checked for overlaps and recomputed by PostGIS."
+      operationId: "patchParcel"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "parcelId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateParcelDTO"
+      responses:
+        "200":
+          description: "Parcel updated"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParcelDTO"
+        "400":
+          description: "AGRIPARCELLE-400-002 or AGRIPARCELLE-400-VALIDATION"
+        "403":
+          description: "AGRIPARCELLE-403-002"
+        "404":
+          description: "AGRIPARCELLE-404-001"
+        "409":
+          description: "AGRIPARCELLE-409-001: parcel overlaps an existing parcel"
+        "422":
+          description: "AGRIPARCELLE-422-001: invalid GeoJSON polygon geometry"
+    delete:
+      tags:
+      - "Parcel"
+      summary: "Soft delete a parcel"
+      description: "Marks the parcel as deleted so it no longer appears in queries\
+        \ or conflict detection."
+      operationId: "deleteParcel"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "parcelId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "204":
+          description: "Parcel deleted"
+        "403":
+          description: "AGRIPARCELLE-403-002"
+        "404":
+          description: "AGRIPARCELLE-404-001"
+  /api/v1/crops:
+    get:
+      tags:
+      - "Crop"
+      summary: "Fetch the crop catalogue"
+      description: "Returns the reference crops with their average cycle duration\
+        \ and theoretical yield."
+      operationId: "fetchAllCrops"
+      security:
+      - bearerAuth: []
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/CropDTO"
+  /api/v1/crops/{cropId}:
+    get:
+      tags:
+      - "Crop"
+      summary: "Fetch a crop by id"
+      operationId: "fetchCropById"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "cropId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CropDTO"
+        "404":
+          description: "AGRIPARCELLE-404-004"
+  /api/v1/parcels/{parcelId}/cycles:
+    get:
+      tags:
+      - "CropCycle"
+      summary: "Fetch the crop cycles of a parcel"
+      operationId: "fetchCropCyclesByParcel"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "parcelId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/CropCycleDTO"
+        "404":
+          description: "AGRIPARCELLE-404-001"
+    post:
+      tags:
+      - "CropCycle"
+      summary: "Register a crop cycle on a parcel"
+      description: "Creates a crop cycle (variety, season, sown area defaulting to\
+        \ the parcel area, yield objective defaulting to the crop theoretical yield)\
+        \ and generates the planned stages ET-01 to ET-07. Supports X-Idempotency-Key."
+      operationId: "createCropCycle"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "parcelId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCropCycleDTO"
+      responses:
+        "201":
+          description: "Crop cycle created with its planned stages"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CropCycleDTO"
+        "400":
+          description: "AGRIPARCELLE-400-004 or AGRIPARCELLE-400-VALIDATION"
+        "403":
+          description: "AGRIPARCELLE-403-002"
+        "404":
+          description: "AGRIPARCELLE-404-001 or AGRIPARCELLE-404-004"
+  /api/v1/cycles/{cycleId}:
+    get:
+      tags:
+      - "CropCycle"
+      summary: "Fetch a crop cycle with its stages"
+      operationId: "fetchCropCycleById"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "cycleId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CropCycleDTO"
+        "404":
+          description: "AGRIPARCELLE-404-005"
+  /api/v1/cycles/{cycleId}/stages:
+    post:
+      tags:
+      - "CulturalStage"
+      summary: "Record an intervention on a crop cycle"
+      description: "Adds a cultural stage (status, dates, description, labour, cost)\
+        \ and its inputs to the cycle. Supports X-Idempotency-Key."
+      operationId: "createCulturalStage"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "cycleId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCulturalStageDTO"
+      responses:
+        "201":
+          description: "Stage created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CulturalStageDTO"
+        "400":
+          description: "AGRIPARCELLE-400-005 or AGRIPARCELLE-400-VALIDATION"
+        "404":
+          description: "AGRIPARCELLE-404-005"
+  /api/v1/stages/{stageId}:
+    get:
+      tags:
+      - "CulturalStage"
+      summary: "Fetch a cultural stage"
+      operationId: "fetchCulturalStageById"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "stageId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CulturalStageDTO"
+        "404":
+          description: "AGRIPARCELLE-404-006"
+    patch:
+      tags:
+      - "CulturalStage"
+      summary: "Update an intervention"
+      description: "Partially updates the stage. When `inputs` is present it replaces\
+        \ the full list of inputs of the stage, which keeps offline replays idempotent.\
+        \ Supports X-Idempotency-Key."
+      operationId: "patchCulturalStage"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "stageId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCulturalStageDTO"
+      responses:
+        "200":
+          description: "Stage updated"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CulturalStageDTO"
+        "400":
+          description: "AGRIPARCELLE-400-005 or AGRIPARCELLE-400-VALIDATION"
+        "404":
+          description: "AGRIPARCELLE-404-006"
+  /api/v1/stages/{stageId}/photos:
+    post:
+      tags:
+      - "CulturalStage"
+      summary: "Upload a stage photo"
+      description: "Uploads a JPEG, PNG or WebP photo (5 MB max, 5 photos per stage)\
+        \ to the S3 compatible object storage with optional GPS position and capture\
+        \ timestamp. Supports X-Idempotency-Key."
+      operationId: "uploadStagePhoto"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "stageId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: "object"
+              required:
+              - "file"
+              properties:
+                file:
+                  type: "string"
+                  format: "binary"
+                latitude:
+                  type: "number"
+                  format: "double"
+                longitude:
+                  type: "number"
+                  format: "double"
+                takenAt:
+                  type: "string"
+                  description: "ISO-8601 capture instant, e.g. 2026-12-15T08:30:00Z."
+                caption:
+                  type: "string"
+                  maxLength: 255
+      responses:
+        "201":
+          description: "Photo stored"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StagePhotoDTO"
+        "400":
+          description: "AGRIPARCELLE-400-006: invalid photo metadata"
+        "404":
+          description: "AGRIPARCELLE-404-006"
+        "409":
+          description: "AGRIPARCELLE-409-002: photo limit reached for the stage"
+        "413":
+          description: "AGRIPARCELLE-413-001: photo larger than 5 MB"
+        "415":
+          description: "AGRIPARCELLE-415-001: unsupported photo format"
+        "503":
+          description: "AGRIPARCELLE-503-001: object storage disabled"
+  /api/v1/farms/{farmId}/alerts:
+    get:
+      tags:
+      - "Alert"
+      summary: "List due and overdue stages of a farm"
+      description: "Returns the pending or in-progress stages of active cycles whose\
+        \ due date is past (OVERDUE) or within the horizon (DUE_SOON)."
+      operationId: "fetchFarmAlerts"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      - name: "horizonDays"
+        in: "query"
+        required: false
+        schema:
+          type: "integer"
+          format: "int32"
+          minimum: 0
+          maximum: 90
+          default: 7
+      responses:
+        "200":
+          description: "Successful operation"
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/StageAlertDTO"
+        "403":
+          description: "AGRIPARCELLE-403-001"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+  /api/v1/cycles/{cycleId}/harvests:
+    post:
+      tags:
+      - "Harvest"
+      summary: "Record a harvest for a crop cycle"
+      description: "Records gross weight and sorting losses, computes marketable net\
+        \ weight (gross - sortingLoss), and supports X-Idempotency-Key."
+      operationId: "createHarvest"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "cycleId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateHarvestDTO"
+      responses:
+        "201":
+          description: "Harvest recorded"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HarvestDTO"
+        "400":
+          description: "AGRIPARCELLE-400-007 or AGRIPARCELLE-400-VALIDATION"
+        "403":
+          description: "AGRIPARCELLE-403-002"
+        "404":
+          description: "AGRIPARCELLE-404-005"
+  /api/v1/cycles/{cycleId}/yield:
+    get:
+      tags:
+      - "Harvest"
+      summary: "Compute yield and cost indicators for a crop cycle"
+      description: "Computes net marketable weight, gross yield (kg/ha), final net\
+        \ yield (kg/ha and t/ha), variance vs objective (%), and unit production cost\
+        \ (/kg net)."
+      operationId: "fetchCycleYield"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "cycleId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "Cycle yield indicators"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CycleYieldDTO"
+        "404":
+          description: "AGRIPARCELLE-404-005"
+  /api/v1/farms/{farmId}/analytics/yields:
+    get:
+      tags:
+      - "Export"
+      summary: "Comparative yield analytics for a farm"
+      description: "Returns farm-wide yield KPIs and comparative breakdowns by parcel,\
+        \ crop, and season."
+      operationId: "fetchFarmYieldAnalytics"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      - name: "cropId"
+        in: "query"
+        required: false
+        schema:
+          type: "string"
+          format: "uuid"
+      - name: "season"
+        in: "query"
+        required: false
+        schema:
+          type: "string"
+      - name: "parcelId"
+        in: "query"
+        required: false
+        schema:
+          type: "string"
+          format: "uuid"
+      responses:
+        "200":
+          description: "Comparative yield analytics"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FarmYieldAnalyticsDTO"
+        "403":
+          description: "AGRIPARCELLE-403-001"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+  /api/v1/farms/{farmId}/exports:
+    get:
+      tags:
+      - "Export"
+      summary: "Export farm yields and parcels in PDF, CSV or GeoJSON"
+      description: "Generates a downloadable report in the requested format (pdf,\
+        \ csv, or geojson)."
+      operationId: "exportFarmData"
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: "farmId"
+        in: "path"
+        required: true
+        schema:
+          type: "string"
+          format: "uuid"
+      - name: "format"
+        in: "query"
+        required: true
+        description: "pdf, csv, or geojson"
+        schema:
+          type: "string"
+      responses:
+        "200":
+          description: "Exported file"
+          content:
+            application/pdf:
+              schema:
+                type: "string"
+                format: "binary"
+            text/csv:
+              schema:
+                type: "string"
+                format: "binary"
+            application/geo+json:
+              schema:
+                type: "string"
+                format: "binary"
+            application/json:
+              schema:
+                type: "string"
+                format: "binary"
+        "400":
+          description: "AGRIPARCELLE-400-008: unsupported export format"
+        "403":
+          description: "AGRIPARCELLE-403-001"
+        "404":
+          description: "AGRIPARCELLE-404-002"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  schemas:
+    HealthStatusDTO:
+      type: "object"
+      required:
+      - "status"
+      - "service"
+      - "version"
+      - "timestamp"
+      properties:
+        status:
+          type: "string"
+          example: "UP"
+        service:
+          type: "string"
+          example: "agriparcelle-backend"
+        version:
+          type: "string"
+          example: "0.1.0-SNAPSHOT"
+        timestamp:
+          type: "string"
+          format: "date-time"
+    UserRoleDTO:
+      type: "string"
+      enum:
+      - "EXPLOITANT"
+      - "AGRONOME"
+      - "SUPERVISEUR"
+      - "ADMIN"
+    UserDTO:
+      type: "object"
+      required:
+      - "id"
+      - "email"
+      - "role"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        fullName:
+          type: "string"
+        email:
+          type: "string"
+          format: "email"
+        phone:
+          type: "string"
+        role:
+          $ref: "#/components/schemas/UserRoleDTO"
+        farmId:
+          type: "string"
+          format: "uuid"
+    RegisterRequestDTO:
+      type: "object"
+      additionalProperties: false
+      required:
+      - "fullName"
+      - "email"
+      - "password"
+      properties:
+        fullName:
+          type: "string"
+          minLength: 2
+          maxLength: 120
+          pattern: ".*\\S.*"
+        email:
+          type: "string"
+          format: "email"
+          maxLength: 255
+        phone:
+          type: "string"
+          maxLength: 32
+        password:
+          type: "string"
+          minLength: 8
+          maxLength: 128
+        farmName:
+          type: "string"
+          maxLength: 120
+    LoginRequestDTO:
+      type: "object"
+      required:
+      - "email"
+      - "password"
+      properties:
+        email:
+          type: "string"
+          format: "email"
+          maxLength: 255
+        password:
+          type: "string"
+          minLength: 8
+          maxLength: 128
+    RefreshRequestDTO:
+      type: "object"
+      required:
+      - "refreshToken"
+      properties:
+        refreshToken:
+          type: "string"
+          minLength: 1
+    AuthTokensDTO:
+      type: "object"
+      required:
+      - "accessToken"
+      - "refreshToken"
+      - "tokenType"
+      - "expiresIn"
+      - "user"
+      properties:
+        accessToken:
+          type: "string"
+        refreshToken:
+          type: "string"
+        tokenType:
+          type: "string"
+          example: "Bearer"
+        expiresIn:
+          type: "integer"
+          format: "int64"
+          example: 900
+        user:
+          $ref: "#/components/schemas/UserDTO"
+    CropTypeDTO:
+      type: "string"
+      enum:
+      - "MAIZE"
+      - "COCOA"
+      - "COFFEE"
+      - "CASSAVA"
+      - "PLANTAIN"
+      - "RICE"
+      - "MARKET_GARDEN"
+      - "FALLOW"
+      - "OTHER"
+    ParcelStatusDTO:
+      type: "string"
+      enum:
+      - "ACTIVE"
+      - "FALLOW"
+      - "HARVESTED"
+      - "ARCHIVED"
+    SoilTypeDTO:
+      type: "string"
+      enum:
+      - "FERRALSOL"
+      - "FERRUGINOUS"
+      - "HYDROMORPHIC"
+      - "LATERITIC"
+      - "ALLUVIAL"
+      - "VOLCANIC"
+      - "OTHER"
+    CreationResponseDTO:
+      type: "object"
+      required:
+      - "newId"
+      properties:
+        newId:
+          type: "string"
+          format: "uuid"
+    GeoJsonPolygonDTO:
+      type: "object"
+      required:
+      - "type"
+      - "coordinates"
+      properties:
+        type:
+          type: "string"
+          enum:
+          - "Polygon"
+        coordinates:
+          type: "array"
+          description: "GeoJSON linear rings in [longitude, latitude] order."
+          items:
+            type: "array"
+            items:
+              type: "array"
+              items:
+                type: "number"
+                format: "double"
+    CreateFarmDTO:
+      type: "object"
+      required:
+      - "name"
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+          pattern: ".*\\S.*"
+        description:
+          type: "string"
+          maxLength: 500
+        region:
+          type: "string"
+          maxLength: 120
+        city:
+          type: "string"
+          maxLength: 120
+        areaHa:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+    UpdateFarmDTO:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+          pattern: ".*\\S.*"
+        description:
+          type: "string"
+          maxLength: 500
+        region:
+          type: "string"
+          maxLength: 120
+        city:
+          type: "string"
+          maxLength: 120
+        areaHa:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+    FarmDTO:
+      type: "object"
+      required:
+      - "id"
+      - "name"
+      - "ownerId"
+      - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        description:
+          type: "string"
+        region:
+          type: "string"
+        city:
+          type: "string"
+        areaHa:
+          type: "number"
+          format: "double"
+        ownerId:
+          type: "string"
+          format: "uuid"
+        createdAt:
+          type: "string"
+          format: "date-time"
+    CreateParcelDTO:
+      type: "object"
+      required:
+      - "name"
+      - "cropType"
+      - "boundary"
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+          pattern: ".*\\S.*"
+        cropType:
+          $ref: "#/components/schemas/CropTypeDTO"
+        areaHectares:
+          type: "number"
+          format: "double"
+          description: "Deprecated and ignored: PostGIS computes the geodesic area\
+            \ from the boundary."
+        perimeterM:
+          type: "number"
+          format: "double"
+          description: "Deprecated and ignored: PostGIS computes the geodesic perimeter\
+            \ from the boundary."
+        soilType:
+          $ref: "#/components/schemas/SoilTypeDTO"
+        farmId:
+          type: "string"
+          format: "uuid"
+          description: "Required for administrators on /api/v1/parcels, ignored for\
+            \ tenant users. The path parameter takes precedence on farm-scoped routes."
+        boundary:
+          $ref: "#/components/schemas/GeoJsonPolygonDTO"
+    UpdateParcelDTO:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+          pattern: ".*\\S.*"
+        cropType:
+          $ref: "#/components/schemas/CropTypeDTO"
+        status:
+          $ref: "#/components/schemas/ParcelStatusDTO"
+        soilType:
+          $ref: "#/components/schemas/SoilTypeDTO"
+        boundary:
+          $ref: "#/components/schemas/GeoJsonPolygonDTO"
+    ParcelPropertiesDTO:
+      type: "object"
+      required:
+      - "id"
+      - "name"
+      - "farmId"
+      - "cropType"
+      - "status"
+      - "areaHectares"
+      - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        farmId:
+          type: "string"
+          format: "uuid"
+        cropType:
+          $ref: "#/components/schemas/CropTypeDTO"
+        status:
+          $ref: "#/components/schemas/ParcelStatusDTO"
+        areaHectares:
+          type: "number"
+          format: "double"
+        perimeterM:
+          type: "number"
+          format: "double"
+        soilType:
+          $ref: "#/components/schemas/SoilTypeDTO"
+        createdAt:
+          type: "string"
+          format: "date-time"
+    GeoJsonFeatureDTO:
+      type: "object"
+      required:
+      - "type"
+      - "id"
+      - "geometry"
+      - "properties"
+      properties:
+        type:
+          type: "string"
+          enum:
+          - "Feature"
+        id:
+          type: "string"
+          format: "uuid"
+        geometry:
+          $ref: "#/components/schemas/GeoJsonPolygonDTO"
+        properties:
+          $ref: "#/components/schemas/ParcelPropertiesDTO"
+    GeoJsonFeatureCollectionDTO:
+      type: "object"
+      required:
+      - "type"
+      - "features"
+      properties:
+        type:
+          type: "string"
+          enum:
+          - "FeatureCollection"
+        features:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/GeoJsonFeatureDTO"
+    ParcelDTO:
+      type: "object"
+      required:
+      - "id"
+      - "name"
+      - "cropType"
+      - "status"
+      - "areaHectares"
+      - "boundary"
+      - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        farmId:
+          type: "string"
+          format: "uuid"
+        cropType:
+          $ref: "#/components/schemas/CropTypeDTO"
+        status:
+          $ref: "#/components/schemas/ParcelStatusDTO"
+        areaHectares:
+          type: "number"
+          format: "double"
+        perimeterM:
+          type: "number"
+          format: "double"
+        soilType:
+          $ref: "#/components/schemas/SoilTypeDTO"
+        boundary:
+          $ref: "#/components/schemas/GeoJsonPolygonDTO"
+        createdAt:
+          type: "string"
+          format: "date-time"
+    CropDTO:
+      type: "object"
+      required:
+      - "id"
+      - "name"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        code:
+          type: "string"
+        name:
+          type: "string"
+        variety:
+          type: "string"
+        family:
+          type: "string"
+        averageCycleDays:
+          type: "integer"
+          format: "int32"
+        theoreticalYieldKgPerHa:
+          type: "number"
+          format: "double"
+        description:
+          type: "string"
+    CropCycleStatusDTO:
+      type: "string"
+      enum:
+      - "PLANNED"
+      - "IN_PROGRESS"
+      - "COMPLETED"
+      - "ABORTED"
+    CulturalStageStatusDTO:
+      type: "string"
+      enum:
+      - "PENDING"
+      - "IN_PROGRESS"
+      - "COMPLETED"
+      - "SKIPPED"
+    StageInputTypeDTO:
+      type: "string"
+      enum:
+      - "SEED"
+      - "FERTILIZER"
+      - "PESTICIDE"
+      - "HERBICIDE"
+      - "LABOR"
+      - "OTHER"
+    StageInputRequestDTO:
+      type: "object"
+      required:
+      - "type"
+      - "productName"
+      - "quantity"
+      - "unit"
+      properties:
+        type:
+          $ref: "#/components/schemas/StageInputTypeDTO"
+        productName:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+          pattern: ".*\\S.*"
+        quantity:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+        unit:
+          type: "string"
+          minLength: 1
+          maxLength: 16
+          pattern: ".*\\S.*"
+        appliedAt:
+          type: "string"
+          format: "date-time"
+        cost:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+    StageInputDTO:
+      type: "object"
+      required:
+      - "id"
+      - "type"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        type:
+          $ref: "#/components/schemas/StageInputTypeDTO"
+        productName:
+          type: "string"
+        quantity:
+          type: "number"
+          format: "double"
+        unit:
+          type: "string"
+        appliedAt:
+          type: "string"
+          format: "date-time"
+        cost:
+          type: "number"
+          format: "double"
+    StagePhotoDTO:
+      type: "object"
+      required:
+      - "id"
+      - "stageId"
+      - "storageKey"
+      - "contentType"
+      - "sizeBytes"
+      - "uploadedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        stageId:
+          type: "string"
+          format: "uuid"
+        storageKey:
+          type: "string"
+        contentType:
+          type: "string"
+        sizeBytes:
+          type: "integer"
+          format: "int64"
+        originalFilename:
+          type: "string"
+        latitude:
+          type: "number"
+          format: "double"
+        longitude:
+          type: "number"
+          format: "double"
+        takenAt:
+          type: "string"
+          format: "date-time"
+        uploadedAt:
+          type: "string"
+          format: "date-time"
+        caption:
+          type: "string"
+    CreateCulturalStageDTO:
+      type: "object"
+      required:
+      - "name"
+      properties:
+        code:
+          type: "string"
+          maxLength: 8
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+          pattern: ".*\\S.*"
+        stageOrder:
+          type: "integer"
+          format: "int32"
+          minimum: 1
+        status:
+          $ref: "#/components/schemas/CulturalStageStatusDTO"
+        startDate:
+          type: "string"
+          format: "date"
+        endDate:
+          type: "string"
+          format: "date"
+        performedDate:
+          type: "string"
+          format: "date"
+        description:
+          type: "string"
+          maxLength: 500
+        laborPersonDays:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+        cost:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+        inputs:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StageInputRequestDTO"
+    UpdateCulturalStageDTO:
+      type: "object"
+      properties:
+        code:
+          type: "string"
+          maxLength: 8
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+          pattern: ".*\\S.*"
+        stageOrder:
+          type: "integer"
+          format: "int32"
+          minimum: 1
+        status:
+          $ref: "#/components/schemas/CulturalStageStatusDTO"
+        startDate:
+          type: "string"
+          format: "date"
+        endDate:
+          type: "string"
+          format: "date"
+        performedDate:
+          type: "string"
+          format: "date"
+        description:
+          type: "string"
+          maxLength: 500
+        laborPersonDays:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+        cost:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+        inputs:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StageInputRequestDTO"
+    CulturalStageDTO:
+      type: "object"
+      required:
+      - "id"
+      - "cycleId"
+      - "name"
+      - "stageOrder"
+      - "status"
+      - "inputs"
+      - "photos"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        cycleId:
+          type: "string"
+          format: "uuid"
+        code:
+          type: "string"
+        name:
+          type: "string"
+        stageOrder:
+          type: "integer"
+          format: "int32"
+        status:
+          $ref: "#/components/schemas/CulturalStageStatusDTO"
+        startDate:
+          type: "string"
+          format: "date"
+        endDate:
+          type: "string"
+          format: "date"
+        performedDate:
+          type: "string"
+          format: "date"
+        description:
+          type: "string"
+        laborPersonDays:
+          type: "number"
+          format: "double"
+        cost:
+          type: "number"
+          format: "double"
+        inputs:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StageInputDTO"
+        photos:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StagePhotoDTO"
+    CreateCropCycleDTO:
+      type: "object"
+      required:
+      - "cropId"
+      - "season"
+      - "startDate"
+      properties:
+        cropId:
+          type: "string"
+          format: "uuid"
+        label:
+          type: "string"
+          maxLength: 120
+        variety:
+          type: "string"
+          maxLength: 120
+        season:
+          type: "string"
+          minLength: 1
+          maxLength: 32
+          pattern: ".*\\S.*"
+        startDate:
+          type: "string"
+          format: "date"
+        endDate:
+          type: "string"
+          format: "date"
+        sownAreaHa:
+          type: "number"
+          format: "double"
+        yieldTargetKgPerHa:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+        expectedYieldKg:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+    CropCycleDTO:
+      type: "object"
+      required:
+      - "id"
+      - "parcelId"
+      - "cropId"
+      - "startDate"
+      - "status"
+      - "sownAreaHa"
+      - "createdAt"
+      - "stages"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        parcelId:
+          type: "string"
+          format: "uuid"
+        cropId:
+          type: "string"
+          format: "uuid"
+        cropName:
+          type: "string"
+        label:
+          type: "string"
+        variety:
+          type: "string"
+        season:
+          type: "string"
+        startDate:
+          type: "string"
+          format: "date"
+        endDate:
+          type: "string"
+          format: "date"
+        status:
+          $ref: "#/components/schemas/CropCycleStatusDTO"
+        sownAreaHa:
+          type: "number"
+          format: "double"
+        yieldTargetKgPerHa:
+          type: "number"
+          format: "double"
+        expectedYieldKg:
+          type: "number"
+          format: "double"
+        createdAt:
+          type: "string"
+          format: "date-time"
+        stages:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/CulturalStageDTO"
+    AlertSeverityDTO:
+      type: "string"
+      enum:
+      - "OVERDUE"
+      - "DUE_SOON"
+    StageAlertDTO:
+      type: "object"
+      required:
+      - "stageId"
+      - "cycleId"
+      - "parcelId"
+      - "parcelName"
+      - "farmId"
+      - "stageName"
+      - "stageStatus"
+      - "dueDate"
+      - "daysUntilDue"
+      - "severity"
+      properties:
+        stageId:
+          type: "string"
+          format: "uuid"
+        cycleId:
+          type: "string"
+          format: "uuid"
+        parcelId:
+          type: "string"
+          format: "uuid"
+        parcelName:
+          type: "string"
+        farmId:
+          type: "string"
+          format: "uuid"
+        cropId:
+          type: "string"
+          format: "uuid"
+        cropName:
+          type: "string"
+        stageCode:
+          type: "string"
+        stageName:
+          type: "string"
+        stageOrder:
+          type: "integer"
+          format: "int32"
+        stageStatus:
+          $ref: "#/components/schemas/CulturalStageStatusDTO"
+        dueDate:
+          type: "string"
+          format: "date"
+        daysUntilDue:
+          type: "integer"
+          format: "int32"
+        severity:
+          $ref: "#/components/schemas/AlertSeverityDTO"
+    CreateHarvestDTO:
+      type: "object"
+      required:
+      - "harvestDate"
+      - "grossWeightKg"
+      properties:
+        harvestDate:
+          type: "string"
+          format: "date"
+        grossWeightKg:
+          type: "number"
+          format: "double"
+          exclusiveMinimum: true
+          minimum: 0.0
+        sortingLossKg:
+          type: "number"
+          format: "double"
+          minimum: 0.0
+        qualityGrade:
+          type: "string"
+          maxLength: 16
+        notes:
+          type: "string"
+          maxLength: 500
+    HarvestDTO:
+      type: "object"
+      required:
+      - "id"
+      - "cycleId"
+      - "harvestDate"
+      - "grossWeightKg"
+      - "sortingLossKg"
+      - "netWeightKg"
+      - "createdAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        cycleId:
+          type: "string"
+          format: "uuid"
+        harvestDate:
+          type: "string"
+          format: "date"
+        grossWeightKg:
+          type: "number"
+          format: "double"
+        sortingLossKg:
+          type: "number"
+          format: "double"
+        netWeightKg:
+          type: "number"
+          format: "double"
+        qualityGrade:
+          type: "string"
+        notes:
+          type: "string"
+        createdAt:
+          type: "string"
+          format: "date-time"
+    CycleYieldSummaryDTO:
+      type: "object"
+      required:
+      - "cycleId"
+      - "parcelId"
+      - "parcelName"
+      - "cropId"
+      - "sownAreaHa"
+      - "harvestCount"
+      - "totalGrossWeightKg"
+      - "totalSortingLossKg"
+      - "totalNetWeightKg"
+      - "grossYieldKgPerHa"
+      - "netYieldKgPerHa"
+      - "netYieldTonsPerHa"
+      - "totalStageCost"
+      - "totalInputCost"
+      - "totalProductionCost"
+      properties:
+        cycleId:
+          type: "string"
+          format: "uuid"
+        parcelId:
+          type: "string"
+          format: "uuid"
+        parcelName:
+          type: "string"
+        cropId:
+          type: "string"
+          format: "uuid"
+        cropCode:
+          type: "string"
+        cropName:
+          type: "string"
+        variety:
+          type: "string"
+        season:
+          type: "string"
+        sownAreaHa:
+          type: "number"
+          format: "double"
+        harvestCount:
+          type: "integer"
+          format: "int32"
+        totalGrossWeightKg:
+          type: "number"
+          format: "double"
+        totalSortingLossKg:
+          type: "number"
+          format: "double"
+        totalNetWeightKg:
+          type: "number"
+          format: "double"
+        grossYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldTonsPerHa:
+          type: "number"
+          format: "double"
+        targetYieldKgPerHa:
+          type: "number"
+          format: "double"
+        varianceVsTargetPercent:
+          type: "number"
+          format: "double"
+        totalStageCost:
+          type: "number"
+          format: "double"
+        totalInputCost:
+          type: "number"
+          format: "double"
+        totalProductionCost:
+          type: "number"
+          format: "double"
+        unitCostPerKg:
+          type: "number"
+          format: "double"
+    CycleYieldDTO:
+      type: "object"
+      required:
+      - "cycleId"
+      - "parcelId"
+      - "parcelName"
+      - "cropId"
+      - "sownAreaHa"
+      - "harvestCount"
+      - "totalGrossWeightKg"
+      - "totalSortingLossKg"
+      - "totalNetWeightKg"
+      - "grossYieldKgPerHa"
+      - "netYieldKgPerHa"
+      - "netYieldTonsPerHa"
+      - "totalStageCost"
+      - "totalInputCost"
+      - "totalProductionCost"
+      - "harvests"
+      properties:
+        cycleId:
+          type: "string"
+          format: "uuid"
+        parcelId:
+          type: "string"
+          format: "uuid"
+        parcelName:
+          type: "string"
+        cropId:
+          type: "string"
+          format: "uuid"
+        cropCode:
+          type: "string"
+        cropName:
+          type: "string"
+        variety:
+          type: "string"
+        season:
+          type: "string"
+        sownAreaHa:
+          type: "number"
+          format: "double"
+        harvestCount:
+          type: "integer"
+          format: "int32"
+        totalGrossWeightKg:
+          type: "number"
+          format: "double"
+        totalSortingLossKg:
+          type: "number"
+          format: "double"
+        totalNetWeightKg:
+          type: "number"
+          format: "double"
+        grossYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldTonsPerHa:
+          type: "number"
+          format: "double"
+        targetYieldKgPerHa:
+          type: "number"
+          format: "double"
+        varianceVsTargetPercent:
+          type: "number"
+          format: "double"
+        totalStageCost:
+          type: "number"
+          format: "double"
+        totalInputCost:
+          type: "number"
+          format: "double"
+        totalProductionCost:
+          type: "number"
+          format: "double"
+        unitCostPerKg:
+          type: "number"
+          format: "double"
+        harvests:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/HarvestDTO"
+    ParcelYieldComparisonDTO:
+      type: "object"
+      required:
+      - "parcelId"
+      - "parcelName"
+      - "cycleCount"
+      - "totalSownAreaHa"
+      - "totalGrossWeightKg"
+      - "totalSortingLossKg"
+      - "totalNetWeightKg"
+      - "grossYieldKgPerHa"
+      - "netYieldKgPerHa"
+      - "netYieldTonsPerHa"
+      - "totalProductionCost"
+      properties:
+        parcelId:
+          type: "string"
+          format: "uuid"
+        parcelName:
+          type: "string"
+        cycleCount:
+          type: "integer"
+          format: "int32"
+        totalSownAreaHa:
+          type: "number"
+          format: "double"
+        totalGrossWeightKg:
+          type: "number"
+          format: "double"
+        totalSortingLossKg:
+          type: "number"
+          format: "double"
+        totalNetWeightKg:
+          type: "number"
+          format: "double"
+        grossYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldTonsPerHa:
+          type: "number"
+          format: "double"
+        totalProductionCost:
+          type: "number"
+          format: "double"
+        unitCostPerKg:
+          type: "number"
+          format: "double"
+    CropYieldComparisonDTO:
+      type: "object"
+      required:
+      - "cropId"
+      - "cropName"
+      - "cycleCount"
+      - "totalSownAreaHa"
+      - "totalGrossWeightKg"
+      - "totalSortingLossKg"
+      - "totalNetWeightKg"
+      - "grossYieldKgPerHa"
+      - "netYieldKgPerHa"
+      - "netYieldTonsPerHa"
+      - "totalProductionCost"
+      properties:
+        cropId:
+          type: "string"
+          format: "uuid"
+        cropCode:
+          type: "string"
+        cropName:
+          type: "string"
+        cycleCount:
+          type: "integer"
+          format: "int32"
+        totalSownAreaHa:
+          type: "number"
+          format: "double"
+        totalGrossWeightKg:
+          type: "number"
+          format: "double"
+        totalSortingLossKg:
+          type: "number"
+          format: "double"
+        totalNetWeightKg:
+          type: "number"
+          format: "double"
+        grossYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldTonsPerHa:
+          type: "number"
+          format: "double"
+        targetYieldKgPerHa:
+          type: "number"
+          format: "double"
+        varianceVsTargetPercent:
+          type: "number"
+          format: "double"
+        totalProductionCost:
+          type: "number"
+          format: "double"
+        unitCostPerKg:
+          type: "number"
+          format: "double"
+    SeasonYieldComparisonDTO:
+      type: "object"
+      required:
+      - "season"
+      - "cycleCount"
+      - "totalSownAreaHa"
+      - "totalGrossWeightKg"
+      - "totalSortingLossKg"
+      - "totalNetWeightKg"
+      - "grossYieldKgPerHa"
+      - "netYieldKgPerHa"
+      - "netYieldTonsPerHa"
+      - "totalProductionCost"
+      properties:
+        season:
+          type: "string"
+        cycleCount:
+          type: "integer"
+          format: "int32"
+        totalSownAreaHa:
+          type: "number"
+          format: "double"
+        totalGrossWeightKg:
+          type: "number"
+          format: "double"
+        totalSortingLossKg:
+          type: "number"
+          format: "double"
+        totalNetWeightKg:
+          type: "number"
+          format: "double"
+        grossYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldKgPerHa:
+          type: "number"
+          format: "double"
+        netYieldTonsPerHa:
+          type: "number"
+          format: "double"
+        totalProductionCost:
+          type: "number"
+          format: "double"
+        unitCostPerKg:
+          type: "number"
+          format: "double"
+    FarmYieldAnalyticsDTO:
+      type: "object"
+      required:
+      - "farmId"
+      - "farmName"
+      - "totalSownAreaHa"
+      - "totalGrossWeightKg"
+      - "totalSortingLossKg"
+      - "totalNetWeightKg"
+      - "averageGrossYieldKgPerHa"
+      - "averageNetYieldKgPerHa"
+      - "averageNetYieldTonsPerHa"
+      - "totalProductionCost"
+      - "cycles"
+      - "byParcel"
+      - "byCrop"
+      - "bySeason"
+      properties:
+        farmId:
+          type: "string"
+          format: "uuid"
+        farmName:
+          type: "string"
+        totalSownAreaHa:
+          type: "number"
+          format: "double"
+        totalGrossWeightKg:
+          type: "number"
+          format: "double"
+        totalSortingLossKg:
+          type: "number"
+          format: "double"
+        totalNetWeightKg:
+          type: "number"
+          format: "double"
+        averageGrossYieldKgPerHa:
+          type: "number"
+          format: "double"
+        averageNetYieldKgPerHa:
+          type: "number"
+          format: "double"
+        averageNetYieldTonsPerHa:
+          type: "number"
+          format: "double"
+        totalProductionCost:
+          type: "number"
+          format: "double"
+        averageUnitCostPerKg:
+          type: "number"
+          format: "double"
+        cycles:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/CycleYieldSummaryDTO"
+        byParcel:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ParcelYieldComparisonDTO"
+        byCrop:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/CropYieldComparisonDTO"
+        bySeason:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/SeasonYieldComparisonDTO"

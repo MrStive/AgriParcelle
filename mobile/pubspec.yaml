@@ -1,0 +1,43 @@
+name: agriparcelle_mobile
+description: Application mobile de suivi des parcelles agricoles AgriParcelle.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  cupertino_icons: ^1.0.8
+  cached_network_image: ^4.1.1
+  connectivity_plus: ^7.3.2
+  drift: ^2.36.0
+  flutter_local_notifications: ^23.2.0
+  flutter_cache_manager: ^3.5.0
+  flutter_map: ^8.4.0
+  flutter_secure_storage: ^11.2.0
+  flutter_timezone: ^5.1.1
+  image: ^4.13.1
+  image_picker: ^1.2.4
+  geolocator: ^14.2.0
+  latlong2: ^0.9.1
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  sqlite3: ^3.9.3
+  timezone: ^0.11.2
+  uuid: ^4.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher

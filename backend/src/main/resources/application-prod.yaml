@@ -1,0 +1,12 @@
+---
+agriparcelle:
+  security:
+    jwt:
+      expose-docs: false
+      private-key-location: "${JWT_PRIVATE_KEY_LOCATION}"
+      public-key-location: "${JWT_PUBLIC_KEY_LOCATION}"
+  storage:
+    secret-key: "${S3_SECRET_KEY}"
+spring:
+  datasource:
+    password: "${DB_PASSWORD}"

@@ -1,0 +1,35 @@
+groups:
+  - name: agriparcelle-production-alerts
+    interval: 30s
+    rules:
+      - alert: HighHttp5xxRate
+        expr: >
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1e-9)
+          ) * 100 > 1
+        for: 5m
+        labels:
+          severity: critical
+          service: agriparcelle-backend
+        annotations:
+          summary: "Taux d'erreurs HTTP 5xx supérieur à 1 % sur AgriParcelle"
+          description: "Le ratio de réponses 5xx dépasse 1 % sur les 5 dernières minutes (valeur : {{ printf \"%.2f\" $value }} %)."
+
+      - alert: HighDiskUsage
+        expr: >
+          (
+            1 - (
+              node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}
+              /
+              node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs"}
+            )
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          service: agriparcelle-host
+        annotations:
+          summary: "Utilisation disque supérieure à 80 % ({{ $labels.mountpoint }})"
+          description: "Le point de montage {{ $labels.mountpoint }} est occupé à {{ printf \"%.1f\" $value }} % (seuil : 80 %)."

@@ -1,0 +1,18 @@
+---
+spring:
+  flyway:
+    enabled: true
+    locations: "classpath:db/migration"
+agriparcelle:
+  storage:
+    enabled: false
+  security:
+    jwt:
+      issuer: "http://localhost:8080/realms/agriparcelle"
+      audience: "agriparcelle-api"
+      public-key-location: "classpath:security/jwt-public.pem"
+      expose-docs: true
+logging:
+  level:
+    root: "WARN"
+    cm.domeni.agriparcelle: "INFO"
