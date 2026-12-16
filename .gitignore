@@ -54,3 +54,4 @@ mobile/windows/flutter/ephemeral/
 # ---- Test / tooling --------------------------------------------------------
 *.log
 *.hprof
+.neon
